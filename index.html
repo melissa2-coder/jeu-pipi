@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>As du Pipi — Apprends à viser debout !</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Comic Sans MS', 'Chalkboard SE', sans-serif;
+    background: linear-gradient(180deg, #ffd89b 0%, #19547b 100%);
+    display: flex; justify-content: center; align-items: center;
+    min-height: 100vh; padding: 10px;
+  }
+  #game {
+    background: #fffdf5;
+    border-radius: 20px;
+    box-shadow: 0 15px 40px rgba(0,0,0,.35);
+    overflow: hidden;
+    max-width: 900px; width: 100%;
+  }
+  header {
+    background: #2c7873; color: #fff;
+    padding: 12px 20px; display: flex;
+    justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+  }
+  header h1 { font-size: 1.3rem; }
+  .stats { display: flex; gap: 16px; font-size: .95rem; }
+  .stats span b { color: #ffe66d; }
+  canvas { display: block; width: 100%; background: #ffe9c9; touch-action: none; cursor: crosshair; }
+  footer {
+    padding: 10px 20px; background: #f4f1e8;
+    font-size: .9rem; color: #444; display: flex;
+    justify-content: space-between; flex-wrap: wrap; gap: 6px;
+  }
+  #message {
+    font-weight: bold; color: #2c7873;
+  }
+  .badge {
+    background: #2c7873; color: #fff; border-radius: 8px;
+    padding: 2px 10px; font-size: .85rem;
+  }
+  #overlay {
+    position: absolute; inset: 0; display: none;
+    background: rgba(0,0,0,.55); color: #fff;
+    justify-content: center; align-items: center; text-align: center;
+    font-size: 1.2rem; line-height: 1.6; padding: 20px;
+  }
+  #overlay button {
+    margin-top: 14px; padding: 10px 26px; font-size: 1rem;
+    font-family: inherit; border: none; border-radius: 10px;
+    background: #ffe66d; cursor: pointer; font-weight: bold;
+  }
+</style>
+</head>
+<body>
+<div id="game" style="position:relative">
+  <header>
+    <h1>🚽 L'As du Pipi</h1>
+    <div class="stats">
+      <span>Niveau <b id="lvl">1</b></span>
+      <span>Score <b id="score">0</b></span>
+      <span>Objectifs <b id="hits">0</b>/3</span>
+      <span class="badge">Vent : <span id="wind">0</span></span>
+    </div>
+  </header>
+  <canvas id="c" width="900" height="500"></canvas>
+  <footer>
+    <span id="message">Clique et maintiens pour tenter ton tir… visé juste = points !</span>
+    <span>Souris : viser &nbsp;•&nbsp; Clic maintenu : pipi &nbsp;•&nbsp; Relâcher : stop</span>
+  </footer>
+  <div id="overlay"><div id="overlayText"></div></div>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+const state = {
+  level: 1, score: 0, hits: 0, needed: 3,
+  wind: 0, mouse: {x: 700, y: 300},
+  peeing: false, drops: [], splashes: [],
+  particles: [], target: null, shakeUntil: 0,
+  gameOver: false, misses: 0
+};
+
+const boy = { x: 110, y: 400 };
+
+function toiletY() { return 430; }
+
+function newTarget() {
+  const t = {
+    x: 380 + Math.random() * 420,
+    w: Math.max(70, 170 - state.level * 12),
+    phase: Math.random() * Math.PI * 2,
+    speed: state.level >= 3 ? 0.9 + state.level * 0.25 : 0,
+    amp: state.level >= 4 ? 20 + state.level * 6 : 0
+  };
+  state.target = t;
+}
+
+function newWind() {
+  state.wind = state.level >= 2 ? Math.round((Math.random() * 2 - 1) * state.level * 1.5) : 0;
+  document.getElementById('wind').textContent = state.wind === 0 ? 'calme' : (state.wind > 0 ? '→ ' + state.wind : '← ' + Math.abs(state.wind));
+}
+
+function resetLevel() {
+  state.hits = 0; state.misses = 0;
+  document.getElementById('hits').textContent = 0;
+  newTarget(); newWind();
+}
+
+function startGame() {
+  state.level = 1; state.score = 0; state.gameOver = false;
+  document.getElementById('lvl').textContent = 1;
+  document.getElementById('score').textContent = 0;
+  document.getElementById('overlay').style.display = 'none';
+  resetLevel();
+  loop();
+}
+
+canvas.addEventListener('mousemove', e => {
+  const r = canvas.getBoundingClientRect();
+  state.mouse.x = (e.clientX - r.left) * (W / r.width);
+  state.mouse.y = (e.clientY - r.top) * (H / r.height);
+});
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect();
+  const t = e.touches[0];
+  state.mouse.x = (t.clientX - r.left) * (W / r.width);
+  state.mouse.y = (t.clientY - r.top) * (H / r.height);
+}, {passive: false});
+canvas.addEventListener('mousedown', () => { if (!state.gameOver) state.peeing = true; });
+canvas.addEventListener('mouseup', () => { state.peeing = false; });
+canvas.addEventListener('mouseleave', () => { state.peeing = false; });
+canvas.addEventListener('touchstart', e => { e.preventDefault(); if (!state.gameOver) state.peeing = true; }, {passive: false});
+canvas.addEventListener('touchend', () => { state.peeing = false; });
+
+function spawnDrop() {
+  const dx = state.mouse.x - boy.x, dy = state.mouse.y - (boy.y - 40);
+  const ang = Math.atan2(dy, dx);
+  if (state.mouse.x <= boy.x + 30) return;
+  for (let i = 0; i < 2; i++) {
+    state.drops.push({
+      x: boy.x + 14, y: boy.y - 38,
+      vx: Math.cos(ang) * 9 + (Math.random() - .5) * .6,
+      vy: Math.sin(ang) * 9 + (Math.random() - .5) * .6,
+      windAcc: state.wind * 0.02
+    });
+  }
+}
+
+function scoreHit(x, y) {
+  const t = state.target;
+  const center = t.x + t.w / 2;
+  const dist = Math.abs(x - center) / (t.w / 2);
+  if (dist <= 1) {
+    const pts = Math.max(10, Math.round((1 - dist) * 100) + 10);
+    state.score += pts; state.hits++;
+    document.getElementById('score').textContent = state.score;
+    document.getElementById('hits').textContent = state.hits;
+    splash(x, y, '#7fd3ff', 18);
+    state.shakeUntil = performance.now() + 150;
+    say(['Bravo ! +' + pts + ' points 💦', 'Dans le mille ! +' + pts, 'Précision de champion ! +' + pts, 'Objectif touché ! +' + pts][Math.floor(Math.random() * 4)]);
+    if (state.hits >= state.needed) nextLevel();
+    else newTarget();
+  } else {
+    state.misses++;
+    splash(x, y, '#c9b295', 8);
+    say(['Raté ! Visse mieux…', 'Aïe, à côté !', 'Le carrelage n\'est pas un objectif 😅', 'Recale-toi et réessaie !'][Math.floor(Math.random() * 4)]);
+    if (state.misses >= 5) endGame('Trop de ratés (5) ! La salle de bain est inondée…');
+  }
+}
+
+function nextLevel() {
+  state.level++;
+  document.getElementById('lvl').textContent = state.level;
+  say('Niveau ' + state.level + ' ! Cible plus petite, vent plus fort…');
+  if (state.level > 8) { endGame('🏆 CHAMPION ! Tu es officiellement l\'As du Pipi ! Score final : ' + state.score); return; }
+  resetLevel();
+}
+
+function endGame(text) {
+  state.gameOver = true; state.peeing = false;
+  const o = document.getElementById('overlay');
+  document.getElementById('overlayText').innerHTML =
+    text + '<br><button onclick="startGame()">Rejouer 🔄</button>';
+  o.style.display = 'flex';
+}
+
+function splash(x, y, color, n) {
+  for (let i = 0; i < n; i++) {
+    state.splashes.push({
+      x, y, vx: (Math.random() - .5) * 6, vy: -Math.random() * 5,
+      life: 30, color
+    });
+  }
+}
+
+function say(msg) { document.getElementById('message').textContent = msg; }
+
+function drawToilet() {
+  const t = state.target;
+  // cuvette / trône
+  ctx.fillStyle = '#e8eef2';
+  ctx.fillRect(60, 460, W - 120, 40);
+  ctx.fillStyle = '#cfd8dd';
+  ctx.fillRect(60, 455, W - 120, 8);
+  // cible (la cuvette de WC)
+  const bounce = t.amp ? Math.sin(performance.now() / 700 * t.speed + t.phase) * t.amp : 0;
+  t.drawY = 470 + bounce;
+  ctx.fillStyle = '#f6fafc';
+  ctx.strokeStyle = '#7fb2c9'; ctx.lineWidth = 4;
+  roundRect(t.x, t.drawY - 26, t.w, 44, 12);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#9ed2ea';
+  roundRect(t.x + 8, t.drawY - 18, t.w - 16, 28, 9);
+  ctx.fill();
+  // anneaux de précision
+  ctx.strokeStyle = '#ff8c42'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(t.x + t.w / 2, t.drawY - 4, 10, 0, Math.PI * 2); ctx.stroke();
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawBoy() {
+  const {x, y} = boy;
+  ctx.fillStyle = '#ffd7b0';
+  ctx.beginPath(); ctx.arc(x, y - 60, 22, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#3a6ea5';
+  roundRect(x - 20, y - 40, 40, 46, 10); ctx.fill();
+  ctx.fillStyle = '#2c5378';
+  roundRect(x - 16, y + 4, 13, 26, 5); ctx.fill();
+  roundRect(x + 3, y + 4, 13, 26, 5); ctx.fill();
+  // yeux
+  ctx.fillStyle = '#222';
+  ctx.beginPath(); ctx.arc(x - 7, y - 63, 3, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x + 7, y - 63, 3, 0, Math.PI * 2); ctx.fill();
+  // bouche (concentré)
+  ctx.strokeStyle = '#a3552e'; ctx.lineWidth = 3;
+  ctx.beginPath();
+  if (state.peeing) ctx.arc(x, y - 52, 6, 0, Math.PI);
+  else ctx.arc(x, y - 55, 6, Math.PI, Math.PI * 2);
+  ctx.stroke();
+  // ligne de visée
+  if (!state.peeing && state.mouse.x > x + 30) {
+    ctx.setLineDash([6, 8]);
+    ctx.strokeStyle = 'rgba(44,120,115,.5)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x + 14, y - 38);
+    ctx.lineTo(state.mouse.x, state.mouse.y); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+function draw() {
+  ctx.save();
+  if (performance.now() < state.shakeUntil)
+    ctx.translate((Math.random() - .5) * 6, (Math.random() - .5) * 6);
+
+  ctx.clearRect(-10, -10, W + 20, H + 20);
+  // mur carrelage
+  ctx.fillStyle = '#ffe9c9'; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(190,150,100,.25)'; ctx.lineWidth = 1;
+  for (let gx = 0; gx < W; gx += 60) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, 480); ctx.stroke(); }
+  for (let gy = 0; gy < 480; gy += 60) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke(); }
+
+  drawToilet();
+  drawBoy();
+
+  // gouttes
+  ctx.strokeStyle = '#63b3ed'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  state.drops.forEach(d => {
+    ctx.beginPath(); ctx.moveTo(d.x, d.y);
+    ctx.lineTo(d.x - d.vx * 1.4, d.y - d.vy * 1.4); ctx.stroke();
+  });
+
+  // éclaboussures
+  state.splashes.forEach(s => {
+    ctx.globalAlpha = Math.max(0, s.life / 30);
+    ctx.fillStyle = s.color;
+    ctx.beginPath(); ctx.arc(s.x, s.y, 3, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+function update() {
+  if (state.peeing && !state.gameOver) spawnDrop();
+  const t = state.target;
+  state.drops = state.drops.filter(d => {
+    d.vy += 0.28; d.x += d.vx; d.y += d.vy; d.vx += d.windAcc;
+    if (t && d.y >= t.drawY - 20 && d.y <= t.drawY + 22 && d.x >= t.x - 4 && d.x <= t.x + t.w + 4) {
+      scoreHit(d.x, d.y); return false;
+    }
+    if (d.y > 480) { splash(d.x, 480, '#9db4c0', 4); state.misses++; if (state.misses >= 5) endGame('Trop de ratés (5) ! La salle de bain est inondée…'); return false; }
+    if (d.x > W || d.x < 0) return false;
+    return true;
+  });
+  state.splashes = state.splashes.filter(s => { s.x += s.vx; s.y += s.vy; s.vy += .25; s.life--; return s.life > 0; });
+}
+
+let lastT = 0;
+function loop(ts) {
+  if (state.gameOver) return;
+  update(); draw();
+  requestAnimationFrame(loop);
+}
+
+resetLevel();
+draw();
+document.getElementById('overlayText').innerHTML =
+  '<h2>🚽 L\'As du Pipi</h2>Objectif : touche la cible 3 fois par niveau.<br>' +
+  'Attention : à partir du niveau 2, le vent pousse ton jet,<br>' +
+  'et la cible bouge à partir du niveau 3 !<br>5 ratés = partie perdue.<br>' +
+  '<button onclick="startGame()">Commencer ▶</button>';
+document.getElementById('overlay').style.display = 'flex';
+</script>
+</body>
+</html>
