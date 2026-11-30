@@ -3,327 +3,496 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>As du Pipi — Apprends à viser debout !</title>
+<title>L'As du Pipi 3D — Entraînement réaliste</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    font-family: 'Comic Sans MS', 'Chalkboard SE', sans-serif;
-    background: linear-gradient(180deg, #ffd89b 0%, #19547b 100%);
-    display: flex; justify-content: center; align-items: center;
-    min-height: 100vh; padding: 10px;
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; }
+  canvas { display: block; cursor: none; }
+  #crosshair {
+    position: fixed; width: 26px; height: 26px; pointer-events: none;
+    transform: translate(-50%, -50%); z-index: 10;
   }
-  #game {
-    background: #fffdf5;
-    border-radius: 20px;
-    box-shadow: 0 15px 40px rgba(0,0,0,.35);
-    overflow: hidden;
-    max-width: 900px; width: 100%;
+  #crosshair::before, #crosshair::after {
+    content: ''; position: absolute; background: rgba(255,255,255,.9);
+    box-shadow: 0 0 3px rgba(0,0,0,.8);
   }
-  header {
-    background: #2c7873; color: #fff;
-    padding: 12px 20px; display: flex;
-    justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+  #crosshair::before { left: 11px; top: 0; width: 4px; height: 26px; }
+  #crosshair::after { top: 11px; left: 0; height: 4px; width: 26px; }
+  #hud {
+    position: fixed; top: 14px; left: 14px; z-index: 10; color: #fff;
+    text-shadow: 0 1px 4px rgba(0,0,0,.9); font-size: 15px; line-height: 1.5;
   }
-  header h1 { font-size: 1.3rem; }
-  .stats { display: flex; gap: 16px; font-size: .95rem; }
-  .stats span b { color: #ffe66d; }
-  canvas { display: block; width: 100%; background: #ffe9c9; touch-action: none; cursor: crosshair; }
-  footer {
-    padding: 10px 20px; background: #f4f1e8;
-    font-size: .9rem; color: #444; display: flex;
-    justify-content: space-between; flex-wrap: wrap; gap: 6px;
-  }
-  #message {
-    font-weight: bold; color: #2c7873;
-  }
-  .badge {
-    background: #2c7873; color: #fff; border-radius: 8px;
-    padding: 2px 10px; font-size: .85rem;
+  #hud b { color: #ffd95e; }
+  .bar { width: 170px; height: 12px; background: rgba(0,0,0,.55); border-radius: 6px;
+         overflow: hidden; margin: 3px 0 8px; border: 1px solid rgba(255,255,255,.35); }
+  .bar > div { height: 100%; width: 100%; transition: width .1s linear; }
+  #pressureFill { background: linear-gradient(90deg,#ff9a3c,#ffd95e); }
+  #cleanFill { background: linear-gradient(90deg,#57cc99,#80ed99); }
+  #msg {
+    position: fixed; bottom: 26px; width: 100%; text-align: center; z-index: 10;
+    color: #fff; font-size: 19px; font-weight: 600; text-shadow: 0 2px 6px rgba(0,0,0,.9);
+    pointer-events: none;
   }
   #overlay {
-    position: absolute; inset: 0; display: none;
-    background: rgba(0,0,0,.55); color: #fff;
+    position: fixed; inset: 0; z-index: 20; display: flex;
     justify-content: center; align-items: center; text-align: center;
-    font-size: 1.2rem; line-height: 1.6; padding: 20px;
+    background: rgba(10,15,20,.88); color: #eef; padding: 24px;
   }
+  #overlay h1 { font-size: 2rem; margin-bottom: 12px; }
+  #overlay p { max-width: 560px; line-height: 1.65; font-size: 1.02rem; color: #ccd; }
   #overlay button {
-    margin-top: 14px; padding: 10px 26px; font-size: 1rem;
-    font-family: inherit; border: none; border-radius: 10px;
-    background: #ffe66d; cursor: pointer; font-weight: bold;
+    margin-top: 22px; padding: 13px 34px; font-size: 1.05rem; font-weight: 700;
+    border: none; border-radius: 10px; background: #ffd95e; cursor: pointer;
   }
+  #overlay button:hover { background: #ffe89a; }
+  kbd { background: #2a3642; border-radius: 5px; padding: 1px 7px; font-family: inherit; }
 </style>
 </head>
 <body>
-<div id="game" style="position:relative">
-  <header>
-    <h1>🚽 L'As du Pipi</h1>
-    <div class="stats">
-      <span>Niveau <b id="lvl">1</b></span>
-      <span>Score <b id="score">0</b></span>
-      <span>Objectifs <b id="hits">0</b>/3</span>
-      <span class="badge">Vent : <span id="wind">0</span></span>
-    </div>
-  </header>
-  <canvas id="c" width="900" height="500"></canvas>
-  <footer>
-    <span id="message">Clique et maintiens pour tenter ton tir… visé juste = points !</span>
-    <span>Souris : viser &nbsp;•&nbsp; Clic maintenu : pipi &nbsp;•&nbsp; Relâcher : stop</span>
-  </footer>
-  <div id="overlay"><div id="overlayText"></div></div>
+<div id="crosshair"></div>
+<div id="hud">
+  Niveau <b id="lvl">1</b> &nbsp;•&nbsp; Score <b id="score">0</b> &nbsp;•&nbsp; Réussites <b id="hits">0</b>/5<br>
+  Pression<div class="bar"><div id="pressureFill"></div></div>
+  Propreté du sol<div class="bar"><div id="cleanFill"></div></div>
+</div>
+<div id="msg"></div>
+<div id="overlay">
+  <div>
+    <h1>🚽 L'As du Pipi 3D</h1>
+    <p><b>Entraînement réaliste, tout seul chez toi.</b><br>
+    Vue à la première personne : tes jambes, la cuvette devant toi, un jet avec vraie gravité.<br><br>
+    🖱️ <kbd>Souris</kbd> viser &nbsp;•&nbsp; <kbd>Clic maintenu</kbd> (ou <kbd>Espace</kbd>) uriner<br>
+    📉 La <b>pression</b> s'épuise : relâche pour la recharger<br>
+    🎯 Touche l'eau au centre de la cuvette : plus tu es précis, plus tu marques<br>
+    🧹 5 gouttes au sol et c'est l'heure du ménage (partie perdue)<br><br>
+    À chaque niveau tu recules : plus loin = plus dur. Jusqu'où ira ta précision ?</p>
+    <button id="startBtn">Commencer ▶</button>
+  </div>
 </div>
 
-<script>
-const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d');
-const W = canvas.width, H = canvas.height;
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
 
-const state = {
-  level: 1, score: 0, hits: 0, needed: 3,
-  wind: 0, mouse: {x: 700, y: 300},
-  peeing: false, drops: [], splashes: [],
-  particles: [], target: null, shakeUntil: 0,
-  gameOver: false, misses: 0
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xbfd4de);
+scene.fog = new THREE.Fog(0xbfd4de, 6, 14);
+
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 30);
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+const hemi = new THREE.HemisphereLight(0xffffff, 0x8d7b66, 1.1);
+scene.add(hemi);
+const lamp = new THREE.PointLight(0xfff2d9, 60, 12);
+lamp.position.set(0.4, 2.4, 0.3);
+lamp.castShadow = true;
+lamp.shadow.mapSize.set(1024, 1024);
+scene.add(lamp);
+
+function tileTexture(base, line) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = line; g.lineWidth = 4;
+  for (let i = 0; i <= 256; i += 64) {
+    g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 256); g.stroke();
+    g.beginPath(); g.moveTo(0, i); g.lineTo(256, i); g.stroke();
+  }
+  g.globalAlpha = 0.06;
+  for (let i = 0; i < 400; i++) { g.fillStyle = '#000'; g.fillRect(Math.random()*256, Math.random()*256, 2, 2); }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+const floorTex = tileTexture('#e9e2d4', '#c9bfa9');
+floorTex.repeat.set(4, 4);
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(8, 8),
+  new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.4 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const wallTex = tileTexture('#dfe9ee', '#b9ccd6');
+wallTex.repeat.set(3, 2);
+const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.7 });
+const wallB = new THREE.Mesh(new THREE.PlaneGeometry(8, 3.4), wallMat);
+wallB.position.set(0, 1.7, -2.6); wallB.receiveShadow = true; scene.add(wallB);
+const wallL = new THREE.Mesh(new THREE.PlaneGeometry(8, 3.4), wallMat);
+wallL.position.set(-4, 1.7, 1.4); wallL.rotation.y = Math.PI / 2; scene.add(wallL);
+const wallR = wallL.clone(); wallR.position.x = 4; wallR.rotation.y = -Math.PI / 2; scene.add(wallR);
+
+const porcelain = new THREE.MeshStandardMaterial({ color: 0xf7f9fa, roughness: 0.15, metalness: 0.02 });
+const bowlCenter = new THREE.Vector3(0, 0, -1.05);
+
+const toilet = new THREE.Group();
+const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 0.30, 24), porcelain);
+pedestal.position.y = 0.15; pedestal.castShadow = true; toilet.add(pedestal);
+const bowlPts = [];
+for (let i = 0; i <= 16; i++) {
+  const t = i / 16;
+  bowlPts.push(new THREE.Vector2(0.10 + 0.10 * Math.sin(t * Math.PI), 0.30 + t * 0.14));
+}
+const bowl = new THREE.Mesh(new THREE.LatheGeometry(bowlPts, 32), porcelain);
+bowl.castShadow = true; toilet.add(bowl);
+const water = new THREE.Mesh(
+  new THREE.CircleGeometry(0.165, 32),
+  new THREE.MeshStandardMaterial({ color: 0x8fd3e8, roughness: 0.05, metalness: 0.4, transparent: true, opacity: 0.85 })
+);
+water.rotation.x = -Math.PI / 2;
+water.position.y = 0.405;
+toilet.add(water);
+const seat = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.028, 12, 40), new THREE.MeshStandardMaterial({ color: 0xf2f5f7, roughness: 0.4 }));
+seat.rotation.x = Math.PI / 2; seat.position.y = 0.445; seat.scale.set(1, 1.15, 1); seat.castShadow = true; toilet.add(seat);
+const tank = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.18), porcelain);
+tank.position.set(0, 0.62, -1.32); tank.castShadow = true; toilet.add(tank);
+const button = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.015, 16), new THREE.MeshStandardMaterial({ color: 0xc0c8cc, metalness: 0.6, roughness: 0.3 }));
+button.position.set(0, 0.885, -1.32); toilet.add(button);
+scene.add(toilet);
+
+const sink = new THREE.Group();
+const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.16, 24), porcelain);
+basin.position.y = 0.85; basin.castShadow = true; sink.add(basin);
+const column = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.8, 16), porcelain);
+column.position.y = 0.4; sink.add(column);
+sink.position.set(-1.6, 0, -2.3);
+scene.add(sink);
+
+const mirror = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.9),
+  new THREE.MeshStandardMaterial({ color: 0x9fc4d4, metalness: 0.95, roughness: 0.08 }));
+mirror.position.set(-1.6, 1.55, -2.59);
+scene.add(mirror);
+
+const tub = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.5, 1.6), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 }));
+tub.position.set(2.9, 0.25, -1.4); tub.castShadow = true; scene.add(tub);
+const tubIn = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.06, 1.45), new THREE.MeshStandardMaterial({ color: 0xbfe6ef, roughness: 0.1 }));
+tubIn.position.set(2.9, 0.48, -1.4); scene.add(tubIn);
+
+const rug = new THREE.Mesh(new THREE.CircleGeometry(0.55, 32), new THREE.MeshStandardMaterial({ color: 0x7fb8c9, roughness: 1 }));
+rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0.005, 0.1); rug.receiveShadow = true; scene.add(rug);
+
+const skin = new THREE.MeshStandardMaterial({ color: 0xe8b48c, roughness: 0.7 });
+const jeans = new THREE.MeshStandardMaterial({ color: 0x39567d, roughness: 0.85 });
+const legs = new THREE.Group();
+const lLeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.62, 4, 12), jeans);
+lLeg.position.set(-0.11, -0.45, -0.12); lLeg.rotation.x = 0.32; legs.add(lLeg);
+const rLeg = lLeg.clone(); rLeg.position.x = 0.11; legs.add(rLeg);
+const shoes = new THREE.MeshStandardMaterial({ color: 0xd8d8d8, roughness: 0.6 });
+const lShoe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.07, 0.24), shoes);
+lShoe.position.set(-0.11, -0.79, -0.28); legs.add(lShoe);
+const rShoe = lShoe.clone(); rShoe.position.x = 0.11; legs.add(rShoe);
+scene.add(legs);
+
+const stainMat = new THREE.MeshStandardMaterial({ color: 0x9a8f57, roughness: 0.9, transparent: true, opacity: 0.75 });
+
+const streamTexCanvas = document.createElement('canvas');
+streamTexCanvas.width = streamTexCanvas.height = 32;
+const stg = streamTexCanvas.getContext('2d');
+const grad = stg.createRadialGradient(16, 16, 2, 16, 16, 15);
+grad.addColorStop(0, 'rgba(245,235,150,1)');
+grad.addColorStop(0.5, 'rgba(235,220,110,0.55)');
+grad.addColorStop(1, 'rgba(220,200,90,0)');
+stg.fillStyle = grad; stg.fillRect(0, 0, 32, 32);
+const streamTex = new THREE.CanvasTexture(streamTexCanvas);
+
+const MAX_DROPS = 400;
+const dropGeo = new THREE.BufferGeometry();
+const dropPos = new Float32Array(MAX_DROPS * 3);
+dropGeo.setAttribute('position', new THREE.BufferAttribute(dropPos, 3));
+const dropMat = new THREE.PointsMaterial({
+  size: 0.045, map: streamTex, transparent: true, depthWrite: false,
+  blending: THREE.AdditiveBlending, color: 0xfff8c0
+});
+const drops3d = new THREE.Points(dropGeo, dropMat);
+drops3d.frustumCulled = false;
+scene.add(drops3d);
+
+const splashMat = new THREE.PointsMaterial({
+  size: 0.025, map: streamTex, transparent: true, depthWrite: false,
+  blending: THREE.AdditiveBlending, color: 0xdff6ff
+});
+const MAX_SPL = 200;
+const splashGeo = new THREE.BufferGeometry();
+const splashPos = new Float32Array(MAX_SPL * 3);
+splashGeo.setAttribute('position', new THREE.BufferAttribute(splashPos, 3));
+const splashes3d = new THREE.Points(splashGeo, splashMat);
+splashes3d.frustumCulled = false;
+scene.add(splashes3d);
+
+const S = {
+  playing: false, over: false,
+  level: 1, score: 0, hits: 0, needed: 5,
+  pressure: 1, clean: 1, misses: 0,
+  peeing: false, aim: new THREE.Vector3(0, 0.4, -1.05),
+  stains: [], splashes: [], msgTimer: 0
 };
 
-const boy = { x: 110, y: 400 };
+const BASE_CAM = new THREE.Vector3(0, 1.42, 0.75);
 
-function toiletY() { return 430; }
-
-function newTarget() {
-  const t = {
-    x: 380 + Math.random() * 420,
-    w: Math.max(70, 170 - state.level * 12),
-    phase: Math.random() * Math.PI * 2,
-    speed: state.level >= 3 ? 0.9 + state.level * 0.25 : 0,
-    amp: state.level >= 4 ? 20 + state.level * 6 : 0
-  };
-  state.target = t;
+function placeCamera() {
+  const camDist = 0.15 + S.level * 0.28;
+  camera.position.set(BASE_CAM.x, BASE_CAM.y, BASE_CAM.z + camDist);
+  camera.lookAt(bowlCenter.x, 0.42, bowlCenter.z);
+  legs.position.copy(camera.position);
+  legs.position.y -= 1.42;
 }
 
-function newWind() {
-  state.wind = state.level >= 2 ? Math.round((Math.random() * 2 - 1) * state.level * 1.5) : 0;
-  document.getElementById('wind').textContent = state.wind === 0 ? 'calme' : (state.wind > 0 ? '→ ' + state.wind : '← ' + Math.abs(state.wind));
+placeCamera();
+
+const sourceOffset = new THREE.Vector3(0, -0.42, -0.22);
+function sourcePoint() {
+  return camera.position.clone().add(sourceOffset);
 }
 
-function resetLevel() {
-  state.hits = 0; state.misses = 0;
-  document.getElementById('hits').textContent = 0;
-  newTarget(); newWind();
+const raycaster = new THREE.Raycaster();
+const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.42);
+const mouseNDC = new THREE.Vector2(0, -0.2);
+
+function updateAim() {
+  raycaster.setFromCamera(mouseNDC, camera);
+  const p = new THREE.Vector3();
+  if (raycaster.ray.intersectPlane(aimPlane, p)) S.aim.copy(p);
 }
 
-function startGame() {
-  state.level = 1; state.score = 0; state.gameOver = false;
-  document.getElementById('lvl').textContent = 1;
-  document.getElementById('score').textContent = 0;
-  document.getElementById('overlay').style.display = 'none';
-  resetLevel();
-  loop();
-}
-
-canvas.addEventListener('mousemove', e => {
-  const r = canvas.getBoundingClientRect();
-  state.mouse.x = (e.clientX - r.left) * (W / r.width);
-  state.mouse.y = (e.clientY - r.top) * (H / r.height);
+renderer.domElement.addEventListener('mousemove', e => {
+  mouseNDC.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  document.getElementById('crosshair').style.left = e.clientX + 'px';
+  document.getElementById('crosshair').style.top = e.clientY + 'px';
 });
-canvas.addEventListener('touchmove', e => {
-  e.preventDefault();
-  const r = canvas.getBoundingClientRect();
+addEventListener('touchmove', e => {
   const t = e.touches[0];
-  state.mouse.x = (t.clientX - r.left) * (W / r.width);
-  state.mouse.y = (t.clientY - r.top) * (H / r.height);
-}, {passive: false});
-canvas.addEventListener('mousedown', () => { if (!state.gameOver) state.peeing = true; });
-canvas.addEventListener('mouseup', () => { state.peeing = false; });
-canvas.addEventListener('mouseleave', () => { state.peeing = false; });
-canvas.addEventListener('touchstart', e => { e.preventDefault(); if (!state.gameOver) state.peeing = true; }, {passive: false});
-canvas.addEventListener('touchend', () => { state.peeing = false; });
+  mouseNDC.set((t.clientX / innerWidth) * 2 - 1, -(t.clientY / innerHeight) * 2 + 1);
+  document.getElementById('crosshair').style.left = t.clientX + 'px';
+  document.getElementById('crosshair').style.top = t.clientY + 'px';
+}, { passive: true });
 
-function spawnDrop() {
-  const dx = state.mouse.x - boy.x, dy = state.mouse.y - (boy.y - 40);
-  const ang = Math.atan2(dy, dx);
-  if (state.mouse.x <= boy.x + 30) return;
-  for (let i = 0; i < 2; i++) {
-    state.drops.push({
-      x: boy.x + 14, y: boy.y - 38,
-      vx: Math.cos(ang) * 9 + (Math.random() - .5) * .6,
-      vy: Math.sin(ang) * 9 + (Math.random() - .5) * .6,
-      windAcc: state.wind * 0.02
-    });
-  }
+function startPee() { if (S.playing && !S.over && S.pressure > 0.02) S.peeing = true; }
+function stopPee() { S.peeing = false; }
+
+renderer.domElement.addEventListener('mousedown', startPee);
+addEventListener('mouseup', stopPee);
+addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); startPee(); } });
+addEventListener('keyup', e => { if (e.code === 'Space') stopPee(); });
+renderer.domElement.addEventListener('touchstart', e => { e.preventDefault(); startPee(); }, { passive: false });
+addEventListener('touchend', stopPee);
+
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+let noiseNode = null, noiseGain = null;
+function initAudio() {
+  if (noiseNode) return;
+  const len = audioCtx.sampleRate * 2;
+  const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  noiseNode = audioCtx.createBufferSource();
+  noiseNode.buffer = buf; noiseNode.loop = true;
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'bandpass'; filter.frequency.value = 1400; filter.Q.value = 0.8;
+  noiseGain = audioCtx.createGain(); noiseGain.gain.value = 0;
+  noiseNode.connect(filter); filter.connect(noiseGain); noiseGain.connect(audioCtx.destination);
+  noiseNode.start();
+}
+function peeSound(on) {
+  if (noiseGain) noiseGain.gain.linearRampToValueAtTime(on ? 0.06 : 0, audioCtx.currentTime + 0.08);
 }
 
-function scoreHit(x, y) {
-  const t = state.target;
-  const center = t.x + t.w / 2;
-  const dist = Math.abs(x - center) / (t.w / 2);
-  if (dist <= 1) {
-    const pts = Math.max(10, Math.round((1 - dist) * 100) + 10);
-    state.score += pts; state.hits++;
-    document.getElementById('score').textContent = state.score;
-    document.getElementById('hits').textContent = state.hits;
-    splash(x, y, '#7fd3ff', 18);
-    state.shakeUntil = performance.now() + 150;
-    say(['Bravo ! +' + pts + ' points 💦', 'Dans le mille ! +' + pts, 'Précision de champion ! +' + pts, 'Objectif touché ! +' + pts][Math.floor(Math.random() * 4)]);
-    if (state.hits >= state.needed) nextLevel();
-    else newTarget();
-  } else {
-    state.misses++;
-    splash(x, y, '#c9b295', 8);
-    say(['Raté ! Visse mieux…', 'Aïe, à côté !', 'Le carrelage n\'est pas un objectif 😅', 'Recale-toi et réessaie !'][Math.floor(Math.random() * 4)]);
-    if (state.misses >= 5) endGame('Trop de ratés (5) ! La salle de bain est inondée…');
-  }
+function say(m, long) {
+  document.getElementById('msg').textContent = m;
+  S.msgTimer = long ? 6 : 2.2;
+}
+
+function spawnStain(x, z) {
+  const s = new THREE.Mesh(new THREE.CircleGeometry(0.05 + Math.random() * 0.06, 16), stainMat);
+  s.rotation.x = -Math.PI / 2;
+  s.position.set(x, 0.006, z);
+  scene.add(s);
+  S.stains.push(s);
+  S.clean = Math.max(0, 1 - S.stains.length / 5);
+  document.getElementById('cleanFill').style.width = (S.clean * 100) + '%';
+}
+
+const UI = {
+  lvl: document.getElementById('lvl'), score: document.getElementById('score'),
+  hits: document.getElementById('hits'), pressure: document.getElementById('pressureFill')
+};
+
+function refreshHud() {
+  UI.lvl.textContent = S.level;
+  UI.score.textContent = S.score;
+  UI.hits.textContent = S.hits;
+  UI.pressure.style.width = (S.pressure * 100) + '%';
+}
+
+function hitWater(p) {
+  const dist = Math.hypot(p.x - bowlCenter.x, p.z - bowlCenter.z);
+  const precision = Math.max(0, 1 - dist / 0.165);
+  const pts = Math.round(20 + precision * 130);
+  S.score += pts; S.hits++;
+  ripple(p.x, p.z);
+  const praise = precision > 0.8 ? 'PARFAIT !' : precision > 0.5 ? 'Bien joué !' : 'Dans la cuvette !';
+  say(praise + ' +' + pts + ' pts' + (precision > 0.8 ? ' 🎯' : ''));
+  if (S.hits >= S.needed) nextLevel();
+  refreshHud();
 }
 
 function nextLevel() {
-  state.level++;
-  document.getElementById('lvl').textContent = state.level;
-  say('Niveau ' + state.level + ' ! Cible plus petite, vent plus fort…');
-  if (state.level > 8) { endGame('🏆 CHAMPION ! Tu es officiellement l\'As du Pipi ! Score final : ' + state.score); return; }
-  resetLevel();
+  S.level++;
+  S.hits = 0;
+  if (S.level > 6) { gameOver(true); return; }
+  placeCamera();
+  say('Niveau ' + S.level + ' : tu recules… la visée devient un art !', true);
+  refreshHud();
 }
 
-function endGame(text) {
-  state.gameOver = true; state.peeing = false;
+function gameOver(win) {
+  S.over = true; S.peeing = false; peeSound(false);
   const o = document.getElementById('overlay');
-  document.getElementById('overlayText').innerHTML =
-    text + '<br><button onclick="startGame()">Rejouer 🔄</button>';
+  o.querySelector('div').innerHTML = win
+    ? '<h1>🏆 Champion !</h1><p>Tu es officiellement <b>l\'As du Pipi</b> : précision parfaite à toutes les distances.<br>Score final : <b>' + S.score + '</b></p>'
+    : '<h1>🧹 Trop de dégâts !</h1><p>5 gouttes au sol, il faut sortir la serpillière…<br>Score : <b>' + S.score + '</b>. Un petit effort de visée et tu y arriveras !</p>';
+  const b = document.createElement('button');
+  b.textContent = 'Rejouer 🔄';
+  b.onclick = () => { o.style.display = 'none'; startGame(); };
+  o.querySelector('div').appendChild(b);
   o.style.display = 'flex';
 }
 
-function splash(x, y, color, n) {
-  for (let i = 0; i < n; i++) {
-    state.splashes.push({
-      x, y, vx: (Math.random() - .5) * 6, vy: -Math.random() * 5,
-      life: 30, color
-    });
+function startGame() {
+  S.stains.forEach(s => scene.remove(s));
+  S.stains = [];
+  S.level = 1; S.score = 0; S.hits = 0; S.misses = 0;
+  S.pressure = 1; S.clean = 1; S.over = false; S.playing = true;
+  placeCamera(); refreshHud();
+  document.getElementById('cleanFill').style.width = '100%';
+  say('Respire… vise le centre… et lâche !', true);
+  initAudio();
+}
+
+document.getElementById('startBtn').addEventListener('click', () => {
+  document.getElementById('overlay').style.display = 'none';
+  startGame();
+});
+
+const drops = [];
+const splashPool = [];
+
+function ripple(x, z) {
+  for (let i = 0; i < 10; i++) {
+    const a = Math.random() * Math.PI * 2, sp = 0.25 + Math.random() * 0.5;
+    splashPool.push({ p: new THREE.Vector3(x, 0.41, z), v: new THREE.Vector3(Math.cos(a) * sp, 0.5 + Math.random() * 0.5, Math.sin(a) * sp), life: 0.4 });
   }
 }
 
-function say(msg) { document.getElementById('message').textContent = msg; }
-
-function drawToilet() {
-  const t = state.target;
-  // cuvette / trône
-  ctx.fillStyle = '#e8eef2';
-  ctx.fillRect(60, 460, W - 120, 40);
-  ctx.fillStyle = '#cfd8dd';
-  ctx.fillRect(60, 455, W - 120, 8);
-  // cible (la cuvette de WC)
-  const bounce = t.amp ? Math.sin(performance.now() / 700 * t.speed + t.phase) * t.amp : 0;
-  t.drawY = 470 + bounce;
-  ctx.fillStyle = '#f6fafc';
-  ctx.strokeStyle = '#7fb2c9'; ctx.lineWidth = 4;
-  roundRect(t.x, t.drawY - 26, t.w, 44, 12);
-  ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#9ed2ea';
-  roundRect(t.x + 8, t.drawY - 18, t.w - 16, 28, 9);
-  ctx.fill();
-  // anneaux de précision
-  ctx.strokeStyle = '#ff8c42'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(t.x + t.w / 2, t.drawY - 4, 10, 0, Math.PI * 2); ctx.stroke();
-}
-
-function roundRect(x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-function drawBoy() {
-  const {x, y} = boy;
-  ctx.fillStyle = '#ffd7b0';
-  ctx.beginPath(); ctx.arc(x, y - 60, 22, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#3a6ea5';
-  roundRect(x - 20, y - 40, 40, 46, 10); ctx.fill();
-  ctx.fillStyle = '#2c5378';
-  roundRect(x - 16, y + 4, 13, 26, 5); ctx.fill();
-  roundRect(x + 3, y + 4, 13, 26, 5); ctx.fill();
-  // yeux
-  ctx.fillStyle = '#222';
-  ctx.beginPath(); ctx.arc(x - 7, y - 63, 3, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(x + 7, y - 63, 3, 0, Math.PI * 2); ctx.fill();
-  // bouche (concentré)
-  ctx.strokeStyle = '#a3552e'; ctx.lineWidth = 3;
-  ctx.beginPath();
-  if (state.peeing) ctx.arc(x, y - 52, 6, 0, Math.PI);
-  else ctx.arc(x, y - 55, 6, Math.PI, Math.PI * 2);
-  ctx.stroke();
-  // ligne de visée
-  if (!state.peeing && state.mouse.x > x + 30) {
-    ctx.setLineDash([6, 8]);
-    ctx.strokeStyle = 'rgba(44,120,115,.5)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(x + 14, y - 38);
-    ctx.lineTo(state.mouse.x, state.mouse.y); ctx.stroke();
-    ctx.setLineDash([]);
+function floorSplash(x, z) {
+  for (let i = 0; i < 6; i++) {
+    const a = Math.random() * Math.PI * 2, sp = 0.3 + Math.random() * 0.6;
+    splashPool.push({ p: new THREE.Vector3(x, 0.02, z), v: new THREE.Vector3(Math.cos(a) * sp, 0.4 + Math.random() * 0.3, Math.sin(a) * sp), life: 0.4 });
   }
+  spawnStain(x, z);
+  S.misses++;
+  if (S.misses >= 5) { gameOver(false); return; }
+  if (!S.over) say(['Raté ! Le carrelage t\'observe…', 'Aïe, à côté ! Recale ta visée.', 'Le sol n\'est pas une cuvette 😅', 'Concentre-toi : centre la mire sur l\'eau !'][S.misses % 4]);
 }
 
-function draw() {
-  ctx.save();
-  if (performance.now() < state.shakeUntil)
-    ctx.translate((Math.random() - .5) * 6, (Math.random() - .5) * 6);
+const GRAV = 9.81;
 
-  ctx.clearRect(-10, -10, W + 20, H + 20);
-  // mur carrelage
-  ctx.fillStyle = '#ffe9c9'; ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = 'rgba(190,150,100,.25)'; ctx.lineWidth = 1;
-  for (let gx = 0; gx < W; gx += 60) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, 480); ctx.stroke(); }
-  for (let gy = 0; gy < 480; gy += 60) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke(); }
+function update(dt) {
+  if (!S.playing || S.over) return;
 
-  drawToilet();
-  drawBoy();
+  updateAim();
 
-  // gouttes
-  ctx.strokeStyle = '#63b3ed'; ctx.lineWidth = 4; ctx.lineCap = 'round';
-  state.drops.forEach(d => {
-    ctx.beginPath(); ctx.moveTo(d.x, d.y);
-    ctx.lineTo(d.x - d.vx * 1.4, d.y - d.vy * 1.4); ctx.stroke();
-  });
-
-  // éclaboussures
-  state.splashes.forEach(s => {
-    ctx.globalAlpha = Math.max(0, s.life / 30);
-    ctx.fillStyle = s.color;
-    ctx.beginPath(); ctx.arc(s.x, s.y, 3, 0, Math.PI * 2); ctx.fill();
-  });
-  ctx.globalAlpha = 1;
-  ctx.restore();
-}
-
-function update() {
-  if (state.peeing && !state.gameOver) spawnDrop();
-  const t = state.target;
-  state.drops = state.drops.filter(d => {
-    d.vy += 0.28; d.x += d.vx; d.y += d.vy; d.vx += d.windAcc;
-    if (t && d.y >= t.drawY - 20 && d.y <= t.drawY + 22 && d.x >= t.x - 4 && d.x <= t.x + t.w + 4) {
-      scoreHit(d.x, d.y); return false;
+  if (S.peeing && S.pressure > 0) {
+    S.pressure = Math.max(0, S.pressure - dt / 4.5);
+    if (S.pressure === 0) { stopPee(); say('Plus de pression… attends que ça recharge !'); }
+    const src = sourcePoint();
+    const dir = S.aim.clone().sub(src);
+    dir.normalize();
+    const speed = Math.sqrt(2 * GRAV * Math.max(0.25, src.y - 0.41)) * 1.35;
+    const spread = 0.02 + S.level * 0.012;
+    const n = Math.round(dt * 90);
+    for (let i = 0; i < n && drops.length < MAX_DROPS; i++) {
+      const v = dir.clone().multiplyScalar(speed * (0.94 + Math.random() * 0.1));
+      v.x += (Math.random() - 0.5) * spread;
+      v.y += (Math.random() - 0.5) * spread * 0.4;
+      v.z += (Math.random() - 0.5) * spread;
+      drops.push({ p: src.clone(), v });
     }
-    if (d.y > 480) { splash(d.x, 480, '#9db4c0', 4); state.misses++; if (state.misses >= 5) endGame('Trop de ratés (5) ! La salle de bain est inondée…'); return false; }
-    if (d.x > W || d.x < 0) return false;
-    return true;
-  });
-  state.splashes = state.splashes.filter(s => { s.x += s.vx; s.y += s.vy; s.vy += .25; s.life--; return s.life > 0; });
+    peeSound(true);
+  } else {
+    peeSound(false);
+    if (!S.peeing && S.pressure < 1) S.pressure = Math.min(1, S.pressure + dt / 2.6);
+  }
+  UI.pressure.style.width = (S.pressure * 100) + '%';
+
+  const waterY = 0.405;
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i];
+    d.v.y -= GRAV * dt;
+    d.p.addScaledVector(d.v, dt);
+    if (d.v.y < 0 && d.p.y <= waterY && d.p.y > 0.3) {
+      const dist = Math.hypot(d.p.x - bowlCenter.x, d.p.z - bowlCenter.z);
+      if (dist < 0.165) { hitWater(d.p); drops.splice(i, 1); continue; }
+    }
+    if (d.p.y <= 0.015) {
+      floorSplash(d.p.x, d.p.z);
+      drops.splice(i, 1);
+      if (S.over) break;
+      continue;
+    }
+    if (d.p.y < -1 || d.p.distanceTo(camera.position) > 8) drops.splice(i, 1);
+  }
+
+  for (let i = splashPool.length - 1; i >= 0; i--) {
+    const s = splashPool[i];
+    s.v.y -= GRAV * dt;
+    s.p.addScaledVector(s.v, dt);
+    s.life -= dt;
+    if (s.life <= 0 || s.p.y < 0) splashPool.splice(i, 1);
+  }
+
+  let k = 0;
+  for (const d of drops) { dropPos[k * 3] = d.p.x; dropPos[k * 3 + 1] = d.p.y; dropPos[k * 3 + 2] = d.p.z; k++; }
+  for (; k < MAX_DROPS; k++) { dropPos[k * 3 + 1] = -100; }
+  dropGeo.attributes.position.needsUpdate = true;
+
+  k = 0;
+  for (const s of splashPool) { splashPos[k * 3] = s.p.x; splashPos[k * 3 + 1] = s.p.y; splashPos[k * 3 + 2] = s.p.z; k++; }
+  for (; k < MAX_SPL; k++) { splashPos[k * 3 + 1] = -100; }
+  splashGeo.attributes.position.needsUpdate = true;
+
+  if (S.msgTimer > 0) {
+    S.msgTimer -= dt;
+    if (S.msgTimer <= 0) document.getElementById('msg').textContent = '';
+  }
 }
 
-let lastT = 0;
-function loop(ts) {
-  if (state.gameOver) return;
-  update(); draw();
-  requestAnimationFrame(loop);
+refreshHud();
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  update(Math.min(clock.getDelta(), 0.05));
+  renderer.render(scene, camera);
 }
-
-resetLevel();
-draw();
-document.getElementById('overlayText').innerHTML =
-  '<h2>🚽 L\'As du Pipi</h2>Objectif : touche la cible 3 fois par niveau.<br>' +
-  'Attention : à partir du niveau 2, le vent pousse ton jet,<br>' +
-  'et la cible bouge à partir du niveau 3 !<br>5 ratés = partie perdue.<br>' +
-  '<button onclick="startGame()">Commencer ▶</button>';
-document.getElementById('overlay').style.display = 'flex';
+animate();
 </script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 # 🚽 L'As du Pipi
 
-Mini-jeu HTML d'adresse où l'on apprend à viser debout (cartoon, familial).
+Deux jeux : `index.html` (3D réaliste, vue première personne) et `jeu-2d.html` (version cartoon 2D).
 
 ## Jouer
 Ouvrir `index.html` dans un navigateur (ou activer GitHub Pages).
