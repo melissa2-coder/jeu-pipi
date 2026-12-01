@@ -1,6 +1,6 @@
 # 🚽 L'As du Pipi
 
-Deux jeux : `index.html` (3D réaliste, vue première personne) et `jeu-2d.html` (version cartoon 2D).
+`index.html` : « Seul à la Maison » — maison 3D à explorer en vue première personne, spots à arroser pour marquer avant que Maman ne rentre. `jeu-2d.html` : version cartoon 2D d'origine.
 
 ## Jouer
 Ouvrir `index.html` dans un navigateur (ou activer GitHub Pages).
