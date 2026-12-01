@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Seul à la Maison — L'As du Pipi</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; }
+  canvas { display: block; }
+  #crosshair {
+    position: fixed; left: 50%; top: 50%; width: 22px; height: 22px;
+    transform: translate(-50%, -50%); pointer-events: none; z-index: 10;
+  }
+  #crosshair::before, #crosshair::after {
+    content: ''; position: absolute; background: rgba(255,255,255,.95);
+    box-shadow: 0 0 4px rgba(0,0,0,.9);
+  }
+  #crosshair::before { left: 9px; top: 0; width: 4px; height: 22px; }
+  #crosshair::after { top: 9px; left: 0; height: 4px; width: 22px; }
+  #hud {
+    position: fixed; top: 14px; left: 14px; z-index: 10; color: #fff;
+    text-shadow: 0 1px 4px rgba(0,0,0,.95); font-size: 15px; line-height: 1.45;
+  }
+  #hud b { color: #ffd95e; }
+  #chrono { color: #ff9a6c; font-weight: 700; font-size: 17px; }
+  .bar { width: 170px; height: 12px; background: rgba(0,0,0,.55); border-radius: 6px;
+         overflow: hidden; margin: 3px 0 9px; border: 1px solid rgba(255,255,255,.35); }
+  .bar > div { height: 100%; width: 100%; transition: width .1s linear; }
+  #bladderFill { background: linear-gradient(90deg,#ffe66d,#ffb347); }
+  #pressureFill { background: linear-gradient(90deg,#ff9a3c,#ffd95e); }
+  #list {
+    position: fixed; top: 14px; right: 14px; z-index: 10; color: #fff;
+    text-shadow: 0 1px 4px rgba(0,0,0,.95); font-size: 13.5px; line-height: 1.55;
+    background: rgba(0,0,0,.35); padding: 10px 14px; border-radius: 12px;
+  }
+  #list .done { color: #8bffb0; text-decoration: line-through; }
+  #list h3 { font-size: 14px; margin-bottom: 5px; color: #ffd95e; }
+  #msg {
+    position: fixed; bottom: 30px; width: 100%; text-align: center; z-index: 10;
+    color: #fff; font-size: 20px; font-weight: 700; text-shadow: 0 2px 8px rgba(0,0,0,.95);
+    pointer-events: none;
+  }
+  #overlay {
+    position: fixed; inset: 0; z-index: 20; display: flex;
+    justify-content: center; align-items: center; text-align: center;
+    background: rgba(8,12,24,.9); color: #eef; padding: 24px;
+  }
+  #overlay h1 { font-size: 2.1rem; margin-bottom: 12px; }
+  #overlay p { max-width: 600px; line-height: 1.7; font-size: 1.03rem; color: #ccd; }
+  #overlay button {
+    margin-top: 22px; padding: 13px 34px; font-size: 1.05rem; font-weight: 700;
+    border: none; border-radius: 10px; background: #ffd95e; cursor: pointer;
+  }
+  #overlay button:hover { background: #ffe89a; }
+  kbd { background: #2a3642; border-radius: 5px; padding: 1px 7px; font-family: inherit; }
+</style>
+</head>
+<body>
+<div id="crosshair"></div>
+<div id="hud">
+  <div id="chrono">🚗 Maman rentre dans 3:00</div>
+  Score <b id="score">0</b><br>
+  Vessie<div class="bar"><div id="bladderFill"></div></div>
+  Pression<div class="bar"><div id="pressureFill"></div></div>
+</div>
+<div id="list"><h3>🎯 Les spots</h3><div id="spotList"></div></div>
+<div id="msg"></div>
+<div id="overlay">
+  <div>
+    <h1>🏠 Seul à la Maison</h1>
+    <p><b>Kevin a oublié de fermer sa fermeture… et la maison est à toi ce soir !</b><br><br>
+    🕹️ <kbd>ZQSD</kbd> / <kbd>WASD</kbd> / <kbd>Flèches</kbd> se déplacer &nbsp;•&nbsp; <kbd>Souris</kbd> regarder (clique pour capturer)<br>
+    💦 <kbd>Clic maintenu</kbd> ou <kbd>Espace</kbd> : faire pipi là où tu vises<br>
+    🎯 Chaque spot insolite rapporte des points — les <b>toilettes</b> (+120) rechargent la confiance et se refont à l'infini<br>
+    🧹 Pipi au sol = <b>-30</b> et une trace…<br>
+    🚗 Avant que <b>Maman ne rentre</b> (3 min), fais le score max. Ta vessie se remplit : gère-la !<br><br>
+    Sapin de Noël, vase de Maman, cheminée… Kevin serait fier. Ou pas.</p>
+    <button id="startBtn">Commencer ▶</button>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a1f33);
+scene.fog = new THREE.Fog(0x1a1f33, 9, 20);
+
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 40);
+camera.rotation.order = 'YXZ';
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+const hemi = new THREE.HemisphereLight(0xbcc8ff, 0x3a2f28, 0.55);
+scene.add(hemi);
+const moon = new THREE.DirectionalLight(0x9fb6ff, 0.5);
+moon.position.set(-6, 8, 4);
+scene.add(moon);
+const lamp = new THREE.PointLight(0xffe0b0, 25, 14);
+lamp.position.set(-3, 2.3, -1.5);
+lamp.castShadow = true;
+lamp.shadow.mapSize.set(1024, 1024);
+scene.add(lamp);
+const lamp2 = new THREE.PointLight(0xd9e8ff, 14, 10);
+lamp2.position.set(5, 2.3, 3.5);
+scene.add(lamp2);
+
+function tileTexture(base, line, size) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = line; g.lineWidth = 4;
+  for (let i = 0; i <= 256; i += size) {
+    g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 256); g.stroke();
+    g.beginPath(); g.moveTo(0, i); g.lineTo(256, i); g.stroke();
+  }
+  g.globalAlpha = 0.07;
+  for (let i = 0; i < 500; i++) { g.fillStyle = '#000'; g.fillRect(Math.random()*256, Math.random()*256, 2, 2); }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+const woodTex = tileTexture('#8a6a48', '#6d5238', 128);
+woodTex.repeat.set(6, 5);
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(16.4, 12.4),
+  new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.65 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const bathTex = tileTexture('#dfe9ee', '#b9ccd6', 64);
+bathTex.repeat.set(3, 3);
+const bathFloor = new THREE.Mesh(new THREE.PlaneGeometry(4, 5), new THREE.MeshStandardMaterial({ map: bathTex, roughness: 0.4 }));
+bathFloor.rotation.x = -Math.PI / 2;
+bathFloor.position.set(6, 0.004, 3.5);
+bathFloor.receiveShadow = true;
+scene.add(bathFloor);
+
+const wallMat = new THREE.MeshStandardMaterial({ color: 0xcfd6c4, roughness: 0.9 });
+const wallMat2 = new THREE.MeshStandardMaterial({ color: 0xb8c4d6, roughness: 0.9 });
+const WALL_H = 2.6;
+
+function makeWall(x1, z1, x2, z2, mat) {
+  const dx = x2 - x1, dz = z2 - z1;
+  const len = Math.hypot(dx, dz);
+  const m = new THREE.Mesh(new THREE.BoxGeometry(len, WALL_H, 0.16), mat || wallMat);
+  m.position.set((x1 + x2) / 2, WALL_H / 2, (z1 + z2) / 2);
+  m.rotation.y = -Math.atan2(dz, dx);
+  m.castShadow = true; m.receiveShadow = true;
+  scene.add(m);
+  colliders.push({ minX: Math.min(x1,x2)-0.08, maxX: Math.max(x1,x2)+0.08, minZ: Math.min(z1,z2)-0.08, maxZ: Math.max(z1,z2)+0.08 });
+  return m;
+}
+
+const colliders = [];
+
+makeWall(-8, -6, 8, -6, wallMat2);
+makeWall(-8, 6, 8, 6, wallMat2);
+makeWall(-8, -6, -8, 6, wallMat2);
+makeWall(8, -6, 8, 6, wallMat2);
+makeWall(0, -6, 0, -3.6);
+makeWall(0, -2.4, 0, 1.4);
+makeWall(0, 2.6, 0, 6);
+makeWall(0, -1, 1.4, -1);
+makeWall(2.6, -1, 4, -1);
+makeWall(4, 1, 8, 1, wallMat2);
+makeWall(4, 1, 4, 3.2, wallMat2);
+makeWall(4, 4.4, 4, 6, wallMat2);
+makeWall(-8, 2, -5.2, 2);
+makeWall(-4, 2, -2, 2);
+makeWall(-2, 2, -2, 6);
+
+const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(16.4, 12.4), new THREE.MeshStandardMaterial({ color: 0xe8e4da, roughness: 1 }));
+ceiling.rotation.x = Math.PI / 2;
+ceiling.position.y = WALL_H;
+scene.add(ceiling);
+
+const porcelain = new THREE.MeshStandardMaterial({ color: 0xf7f9fa, roughness: 0.15 });
+
+function makeToilet(x, z, rotY) {
+  const t = new THREE.Group();
+  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 0.30, 24), porcelain);
+  pedestal.position.y = 0.15; pedestal.castShadow = true; t.add(pedestal);
+  const pts = [];
+  for (let i = 0; i <= 16; i++) {
+    const k = i / 16;
+    pts.push(new THREE.Vector2(0.10 + 0.10 * Math.sin(k * Math.PI), 0.30 + k * 0.14));
+  }
+  const bowl = new THREE.Mesh(new THREE.LatheGeometry(pts, 32), porcelain);
+  bowl.castShadow = true; t.add(bowl);
+  const seat = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.028, 12, 40), new THREE.MeshStandardMaterial({ color: 0xf2f5f7, roughness: 0.4 }));
+  seat.rotation.x = Math.PI / 2; seat.position.y = 0.445; seat.scale.set(1, 1.15, 1); t.add(seat);
+  const tank = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.18), porcelain);
+  tank.position.set(0, 0.62, -0.36); tank.castShadow = true; t.add(tank);
+  t.position.set(x, 0, z);
+  t.rotation.y = rotY;
+  scene.add(t);
+  return t;
+}
+
+function makeSink(x, z, rotY) {
+  const g = new THREE.Group();
+  const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.16, 24), porcelain);
+  basin.position.y = 0.85; basin.castShadow = true; g.add(basin);
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.8, 16), porcelain);
+  column.position.y = 0.4; g.add(column);
+  const faucet = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.18, 10), new THREE.MeshStandardMaterial({ color: 0xb8c0c6, metalness: 0.8, roughness: 0.25 }));
+  faucet.position.set(0, 0.98, -0.14); g.add(faucet);
+  g.position.set(x, 0, z); g.rotation.y = rotY;
+  scene.add(g);
+  return g;
+}
+
+makeToilet(6.5, 5.35, Math.PI);
+makeSink(4.6, 5.4, Math.PI);
+
+const counterMat = new THREE.MeshStandardMaterial({ color: 0x7d8a94, roughness: 0.5 });
+const counter = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.9, 0.62), counterMat);
+counter.position.set(5.1, 0.45, -5.55);
+counter.castShadow = true; counter.receiveShadow = true;
+scene.add(counter);
+colliders.push({ minX: 3.2, maxX: 7, minZ: -5.95, maxZ: -5.2 });
+const faucet2 = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.24, 10), new THREE.MeshStandardMaterial({ color: 0xb8c0c6, metalness: 0.8, roughness: 0.25 }));
+faucet2.position.set(5, 1.02, -5.72);
+scene.add(faucet2);
+const fridge = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.85, 0.72), new THREE.MeshStandardMaterial({ color: 0xeceff1, roughness: 0.35 }));
+fridge.position.set(7.4, 0.925, -5.4);
+fridge.castShadow = true;
+scene.add(fridge);
+colliders.push({ minX: 7, maxX: 7.85, minZ: -5.8, maxZ: -5 });
+
+const tree = new THREE.Group();
+const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.5, 10), new THREE.MeshStandardMaterial({ color: 0x5d4030, roughness: 1 }));
+trunk.position.y = 0.25; tree.add(trunk);
+const green = new THREE.MeshStandardMaterial({ color: 0x1f6b3a, roughness: 0.9 });
+[[1.05, 0.9, 0.75], [0.8, 0.75, 1.35], [0.55, 0.6, 1.9]].forEach(([r, h, y]) => {
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 14), green);
+  cone.position.y = y; cone.castShadow = true; tree.add(cone);
+});
+const ornaColors = [0xff4d4d, 0xffd24d, 0x4da6ff, 0xff8ad8, 0x8aff8a];
+for (let i = 0; i < 14; i++) {
+  const o = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10),
+    new THREE.MeshStandardMaterial({ color: ornaColors[i % 5], roughness: 0.25, metalness: 0.3 }));
+  const a = Math.random() * Math.PI * 2, r = 0.25 + Math.random() * 0.55, y = 0.5 + Math.random() * 1.5;
+  o.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+  tree.add(o);
+}
+const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.14), new THREE.MeshStandardMaterial({ color: 0xffd95e, emissive: 0xcc9a20, roughness: 0.2 }));
+star.position.y = 2.35;
+tree.add(star);
+const treeLight = new THREE.PointLight(0xffe28a, 8, 5);
+treeLight.position.y = 1.4;
+tree.add(treeLight);
+tree.position.set(-6.3, 0, -4.3);
+scene.add(tree);
+colliders.push({ minX: -6.9, maxX: -5.7, minZ: -4.9, maxZ: -3.7 });
+
+const fireplace = new THREE.Group();
+const stone = new THREE.MeshStandardMaterial({ color: 0x8f8578, roughness: 0.95 });
+const shell = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.25, 1.5), stone);
+shell.position.y = 0.625; shell.castShadow = true; fireplace.add(shell);
+const hole = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.75, 0.9), new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 1 }));
+hole.position.set(0.08, 0.45, 0);
+fireplace.add(hole);
+const fire = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.45, 8), new THREE.MeshStandardMaterial({ color: 0xff7722, emissive: 0xff5500, emissiveIntensity: 2 }));
+fire.position.set(0.1, 0.5, 0);
+fireplace.add(fire);
+const fireLight = new THREE.PointLight(0xff7733, 6, 4);
+fireLight.position.set(0.5, 0.6, 0);
+fireplace.add(fireLight);
+fireplace.position.set(-7.6, 0, -2);
+scene.add(fireplace);
+colliders.push({ minX: -8, maxX: -7.25, minZ: -2.8, maxZ: -1.2 });
+
+const sofa = new THREE.Group();
+const fabric = new THREE.MeshStandardMaterial({ color: 0x39534a, roughness: 0.9 });
+const base = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.42, 0.95), fabric);
+base.position.y = 0.21; base.castShadow = true; sofa.add(base);
+const back = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.65, 0.25), fabric);
+back.position.set(0, 0.62, 0.4); back.castShadow = true; sofa.add(back);
+const armL = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.62, 0.95), fabric);
+armL.position.set(-1.05, 0.45, 0); sofa.add(armL);
+const armR = armL.clone(); armR.position.x = 1.05; sofa.add(armR);
+sofa.position.set(-3.6, 0, -1.1);
+scene.add(sofa);
+colliders.push({ minX: -4.75, maxX: -2.45, minZ: -1.7, maxZ: -0.5 });
+
+const tv = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.9, 0.08), new THREE.MeshStandardMaterial({ color: 0x101418, roughness: 0.3 }));
+tv.position.set(-3.6, 1.5, -5.85);
+scene.add(tv);
+const tvScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.38, 0.78), new THREE.MeshStandardMaterial({ color: 0x28405c, emissive: 0x2c4a6e, emissiveIntensity: 0.7 }));
+tvScreen.position.set(-3.6, 1.5, -5.8);
+scene.add(tvScreen);
+
+const bed = new THREE.Group();
+const frame = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.35, 1.65), new THREE.MeshStandardMaterial({ color: 0x6d4a30, roughness: 0.8 }));
+frame.position.y = 0.2; frame.castShadow = true; bed.add(frame);
+const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.22, 1.55), new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.9 }));
+mattress.position.y = 0.48; bed.add(mattress);
+const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 0.5), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }));
+pillow.position.set(-0.6, 0.65, 0); bed.add(pillow);
+const blanket = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.1, 1.5), new THREE.MeshStandardMaterial({ color: 0x7d3b4e, roughness: 1 }));
+blanket.position.set(0.3, 0.63, 0); bed.add(blanket);
+bed.position.set(-6.4, 0, 4.7);
+scene.add(bed);
+colliders.push({ minX: -7.5, maxX: -5.3, minZ: 3.8, maxZ: 5.6 });
+
+const dresser = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.92, 0.55), new THREE.MeshStandardMaterial({ color: 0x5d4030, roughness: 0.7 }));
+dresser.position.set(-7.5, 0.46, 3);
+dresser.castShadow = true;
+scene.add(dresser);
+colliders.push({ minX: -8.1, maxX: -6.9, minZ: 2.7, maxZ: 3.3 });
+const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.32, 14), new THREE.MeshStandardMaterial({ color: 0x4d7ec9, roughness: 0.3 }));
+vase.position.set(-7.5, 1.08, 3);
+vase.castShadow = true;
+scene.add(vase);
+
+const plant = new THREE.Group();
+const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.17, 0.34, 14), new THREE.MeshStandardMaterial({ color: 0xb4623a, roughness: 0.8 }));
+pot.position.y = 0.17; pot.castShadow = true; plant.add(pot);
+const foliage = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 12), new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 1 }));
+foliage.position.y = 0.75; foliage.scale.y = 1.2; foliage.castShadow = true; plant.add(foliage);
+plant.position.set(-2.7, 0, 5.2);
+scene.add(plant);
+colliders.push({ minX: -3.1, maxX: -2.3, minZ: 4.8, maxZ: 5.6 });
+
+const photos = [[-5, 1.7, -5.9, 0], [1.2, 1.6, 5.9, Math.PI], [7.9, 1.6, -3, -Math.PI/2]];
+photos.forEach(([x, y, z, ry]) => {
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.32), new THREE.MeshStandardMaterial({ color: 0xd8c9a0, roughness: 0.6 }));
+  p.position.set(x, y, z); p.rotation.y = ry;
+  scene.add(p);
+});
+
+const stainMat = new THREE.MeshStandardMaterial({ color: 0x9a8f57, roughness: 0.9, transparent: true, opacity: 0.75 });
+
+const streamTexCanvas = document.createElement('canvas');
+streamTexCanvas.width = streamTexCanvas.height = 32;
+const stg = streamTexCanvas.getContext('2d');
+const grad = stg.createRadialGradient(16, 16, 2, 16, 16, 15);
+grad.addColorStop(0, 'rgba(245,235,150,1)');
+grad.addColorStop(0.5, 'rgba(235,220,110,0.55)');
+grad.addColorStop(1, 'rgba(220,200,90,0)');
+stg.fillStyle = grad; stg.fillRect(0, 0, 32, 32);
+const streamTex = new THREE.CanvasTexture(streamTexCanvas);
+
+const MAX_DROPS = 400;
+const dropGeo = new THREE.BufferGeometry();
+const dropPos = new Float32Array(MAX_DROPS * 3);
+dropGeo.setAttribute('position', new THREE.BufferAttribute(dropPos, 3));
+const drops3d = new THREE.Points(dropGeo, new THREE.PointsMaterial({
+  size: 0.04, map: streamTex, transparent: true, depthWrite: false,
+  blending: THREE.AdditiveBlending, color: 0xfff8c0
+}));
+drops3d.frustumCulled = false;
+scene.add(drops3d);
+
+const MAX_SPL = 200;
+const splashGeo = new THREE.BufferGeometry();
+const splashPos = new Float32Array(MAX_SPL * 3);
+splashGeo.setAttribute('position', new THREE.BufferAttribute(splashPos, 3));
+const splashes3d = new THREE.Points(splashGeo, new THREE.PointsMaterial({
+  size: 0.025, map: streamTex, transparent: true, depthWrite: false,
+  blending: THREE.AdditiveBlending, color: 0xdff6ff
+}));
+splashes3d.frustumCulled = false;
+scene.add(splashes3d);
+
+const SPOTS = [
+  { id: 'toilet',   name: 'Les toilettes',      pts: 120, pos: new THREE.Vector3(6.5, 0, 4.6),  r: 0.26, h: 0.5,  cool: 0, repeat: true },
+  { id: 'bsink',    name: 'Lavabo de la salle de bain', pts: 150, pos: new THREE.Vector3(4.6, 0, 5.4), r: 0.28, h: 0.86, cool: 0 },
+  { id: 'evier',    name: 'Évier de la cuisine', pts: 180, pos: new THREE.Vector3(5, 0, -5.5),  r: 0.35, h: 0.92, cool: 0 },
+  { id: 'plante',   name: 'La plante verte',    pts: 250, pos: new THREE.Vector3(-2.7, 0, 5.2), r: 0.34, h: 0.5,  cool: 0 },
+  { id: 'vase',     name: 'Le vase de Maman',   pts: 300, pos: new THREE.Vector3(-7.5, 0, 3),   r: 0.2,  h: 1.05, cool: 0 },
+  { id: 'cheminee', name: 'La cheminée',        pts: 350, pos: new THREE.Vector3(-7.55, 0, -2), r: 0.42, h: 0.55, cool: 0 },
+  { id: 'sapin',    name: 'Le sapin de Noël',   pts: 400, pos: new THREE.Vector3(-6.3, 0, -4.3), r: 0.55, h: 1.6, cool: 0 }
+];
+
+const S = {
+  playing: false, over: false,
+  score: 0, bladder: 55, pressure: 1,
+  peeing: false, wantPee: false,
+  yaw: 2.6, pitch: -0.45,
+  pos: new THREE.Vector3(-1, 0, 0.5),
+  keys: {}, stains: 0, time: 180,
+  drops: [], splashPool: [], msgTimer: 0, bob: 0, fullWarned: false
+};
+
+const EYE = 1.22;
+
+function spotListHtml() {
+  document.getElementById('spotList').innerHTML = SPOTS.map(s =>
+    `<div class="${s.done ? 'done' : ''}">${s.done ? '✅' : '⬜'} ${s.name} <span style="color:#ffd95e">+${s.pts}</span></div>`
+  ).join('');
+}
+spotListHtml();
+
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+let noiseNode = null, noiseGain = null;
+function initAudio() {
+  if (noiseNode) return;
+  const len = audioCtx.sampleRate * 2;
+  const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  noiseNode = audioCtx.createBufferSource();
+  noiseNode.buffer = buf; noiseNode.loop = true;
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'bandpass'; filter.frequency.value = 1400; filter.Q.value = 0.8;
+  noiseGain = audioCtx.createGain(); noiseGain.gain.value = 0;
+  noiseNode.connect(filter); filter.connect(noiseGain); noiseGain.connect(audioCtx.destination);
+  noiseNode.start();
+}
+function peeSound(on) {
+  if (noiseGain) noiseGain.gain.linearRampToValueAtTime(on ? 0.05 : 0, audioCtx.currentTime + 0.08);
+}
+
+function say(m, long) {
+  document.getElementById('msg').textContent = m;
+  S.msgTimer = long ? 5 : 2.4;
+}
+
+function spawnStain(x, z) {
+  const s = new THREE.Mesh(new THREE.CircleGeometry(0.06 + Math.random() * 0.07, 16), stainMat);
+  s.rotation.x = -Math.PI / 2;
+  s.position.set(x, 0.008, z);
+  scene.add(s);
+  S.stains++;
+  S.score = Math.max(0, S.score - 30);
+  document.getElementById('score').textContent = S.score;
+}
+
+function splashAt(p, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, sp = 0.25 + Math.random() * 0.5;
+    S.splashPool.push({ p: p.clone(), v: new THREE.Vector3(Math.cos(a) * sp, 0.5 + Math.random() * 0.5, Math.sin(a) * sp), life: 0.4 });
+  }
+}
+
+function hitSpot(sp, p) {
+  if (sp.cool > 0) { splashAt(p, 4); return; }
+  sp.cool = sp.repeat ? 1.2 : 999;
+  if (!sp.repeat) sp.done = true;
+  S.score += sp.pts;
+  document.getElementById('score').textContent = S.score;
+  spotListHtml();
+  splashAt(p, 10);
+  const lines = {
+    sapin: 'LE SAPIN DE NOËL !! Kevin serait fier 🎄',
+    vase: 'Le vase de Maman… elle ne saura jamais 🏺',
+    cheminee: 'Chaleur + pipi = Noël magique 🔥',
+    plante: 'Arrosage du jour, fait ✅ 🪴',
+    evier: 'L\'évier, presque un lavabo 🍽️',
+    bsink: 'Le lavabo ! Hauteur parfaite 🚿',
+    toilet: 'Les toilettes… quel original 🚽'
+  };
+  say('+' + sp.pts + ' — ' + (lines[sp.id] || 'Bien joué !'));
+}
+
+function gameOver(win) {
+  S.over = true; S.peeing = false; peeSound(false);
+  document.exitPointerLock();
+  const o = document.getElementById('overlay');
+  const rank = S.score >= 2600 ? '🏆 Kevin 2.0' : S.score >= 1500 ? '👑 Roi du prank' : S.score >= 700 ? '😈 Petit diable' : '😇 Sage comme une image';
+  o.querySelector('div').innerHTML = win
+    ? '<h1>🚗 Maman est rentrée !</h1><p>Tu remontes dans ton lit à toute vitesse…<br>Score final : <b>' + S.score + '</b> &nbsp;•&nbsp; Traces au sol : ' + S.stains + '<br><br><b>Rang : ' + rank + '</b></p>'
+    : '<h1>⏱️ Temps écoulé</h1><p>Score final : <b>' + S.score + '</b><br><b>Rang : ' + rank + '</b></p>';
+  const b = document.createElement('button');
+  b.textContent = 'Rejouer 🔄';
+  b.onclick = () => { o.style.display = 'none'; startGame(); };
+  o.querySelector('div').appendChild(b);
+  o.style.display = 'flex';
+}
+
+function startGame() {
+  S.score = 0; S.bladder = 55; S.pressure = 1;
+  S.over = false; S.playing = true; S.stains = 0; S.time = 180;
+  S.pos.set(-1, 0, 0.5); S.yaw = 2.6; S.pitch = -0.45;
+  S.drops = []; S.splashPool = [];
+  SPOTS.forEach(s => { s.cool = 0; s.done = false; });
+  document.getElementById('score').textContent = 0;
+  spotListHtml();
+  say('Tu es seul à la maison… explore, et vise haut 😈', true);
+  initAudio();
+  renderer.domElement.requestPointerLock();
+}
+
+document.getElementById('startBtn').addEventListener('click', () => {
+  document.getElementById('overlay').style.display = 'none';
+  startGame();
+});
+
+document.addEventListener('pointerlockchange', () => {
+  if (!document.pointerLockElement && S.playing && !S.over) {
+    S.wantPee = false;
+    const o = document.getElementById('overlay');
+    o.querySelector('div').innerHTML = '<h1>⏸️ Pause</h1><p>Maman tarde encore…<br><button id="resumeBtn">Reprendre ▶</button></p>';
+    o.style.display = 'flex';
+    document.getElementById('resumeBtn').onclick = () => {
+      o.style.display = 'none';
+      renderer.domElement.requestPointerLock();
+    };
+  }
+});
+
+addEventListener('mousemove', e => {
+  if (document.pointerLockElement !== renderer.domElement) return;
+  S.yaw -= e.movementX * 0.0023;
+  S.pitch = Math.max(-1.25, Math.min(0.65, S.pitch - e.movementY * 0.0023));
+});
+
+addEventListener('mousedown', () => { S.wantPee = true; });
+addEventListener('mouseup', () => { S.wantPee = false; });
+addEventListener('keydown', e => {
+  S.keys[e.code] = true;
+  if (e.code === 'Space') { e.preventDefault(); S.wantPee = true; }
+});
+addEventListener('keyup', e => {
+  S.keys[e.code] = false;
+  if (e.code === 'Space') S.wantPee = false;
+});
+
+function collide(nx, nz) {
+  const r = 0.3;
+  for (const c of colliders) {
+    if (nx > c.minX - r && nx < c.maxX + r && nz > c.minZ - r && nz < c.maxZ + r) return true;
+  }
+  if (nx < -7.6 || nx > 7.6 || nz < -5.6 || nz > 5.6) return true;
+  return false;
+}
+
+const GRAV = 9.81;
+const UI = {
+  score: document.getElementById('score'),
+  bladder: document.getElementById('bladderFill'),
+  pressure: document.getElementById('pressureFill'),
+  chrono: document.getElementById('chrono')
+};
+
+function update(dt) {
+  if (!S.playing || S.over) return;
+
+  S.time -= dt;
+  const m = Math.max(0, Math.floor(S.time / 60)), s = Math.max(0, Math.floor(S.time % 60));
+  UI.chrono.textContent = '🚗 Maman rentre dans ' + m + ':' + String(s).padStart(2, '0');
+  if (S.time <= 0) { gameOver(true); return; }
+
+  let speed = 3.1;
+  const f = new THREE.Vector3(-Math.sin(S.yaw), 0, -Math.cos(S.yaw));
+  const rgt = new THREE.Vector3(Math.cos(S.yaw), 0, -Math.sin(S.yaw));
+  const move = new THREE.Vector3();
+  if (S.keys.KeyW || S.keys.ArrowUp) move.add(f);
+  if (S.keys.KeyS || S.keys.ArrowDown) move.sub(f);
+  if (S.keys.KeyD || S.keys.ArrowRight) move.add(rgt);
+  if (S.keys.KeyA || S.keys.ArrowLeft) move.sub(rgt);
+  if (move.lengthSq() > 0) {
+    move.normalize();
+    S.bob += dt * 9;
+    speed *= S.bladder >= 100 ? 0.6 : 1;
+    const nx = S.pos.x + move.x * speed * dt;
+    const nz = S.pos.z + move.z * speed * dt;
+    if (!collide(nx, S.pos.z)) S.pos.x = nx;
+    if (!collide(S.pos.x, nz)) S.pos.z = nz;
+  }
+  camera.position.set(S.pos.x, EYE + Math.sin(S.bob) * 0.025, S.pos.z);
+  camera.rotation.set(S.pitch, S.yaw, 0);
+
+  S.bladder = Math.min(100, S.bladder + dt * 1.9);
+  if (S.bladder >= 100 && !S.fullWarned) {
+    S.fullWarned = true;
+    say('IMPOSSIBLE DE TIENDRE !! Lâche tout, vite !!', true);
+  }
+  if (S.bladder < 60) S.fullWarned = false;
+
+  S.wantPee = S.wantPee || (S.bladder >= 100);
+  const canPee = S.wantPee && S.pressure > 0.02 && S.bladder > 3;
+  if (canPee && !S.peeing) S.peeing = true;
+  if (!S.wantPee || S.pressure <= 0.02 || S.bladder <= 3) {
+    if (S.peeing) S.peeing = false;
+  }
+
+  if (S.peeing) {
+    S.pressure = Math.max(0, S.pressure - dt / 4.2);
+    S.bladder = Math.max(0, S.bladder - dt * 14);
+    if (S.pressure === 0) say('Plus de pression… relâche un instant !');
+    if (S.bladder === 0) { S.peeing = false; say('Vessie vide ! Cherche un spot ou attends de re-remplir.'); }
+    const fwd = new THREE.Vector3();
+    camera.getWorldDirection(fwd);
+    const src = camera.position.clone().addScaledVector(fwd, 0.28).add(new THREE.Vector3(0, -0.42, 0));
+    const speedJet = 4.6;
+    const spread = 0.018;
+    const n = Math.round(dt * 90);
+    for (let i = 0; i < n && S.drops.length < MAX_DROPS; i++) {
+      const v = fwd.clone().multiplyScalar(speedJet * (0.94 + Math.random() * 0.1));
+      v.x += (Math.random() - 0.5) * spread;
+      v.y += (Math.random() - 0.5) * spread * 0.5;
+      v.z += (Math.random() - 0.5) * spread;
+      S.drops.push({ p: src.clone(), v });
+    }
+    peeSound(true);
+  } else {
+    peeSound(false);
+    if (S.pressure < 1) S.pressure = Math.min(1, S.pressure + dt / 2.4);
+  }
+  UI.bladder.style.width = S.bladder + '%';
+  UI.pressure.style.width = (S.pressure * 100) + '%';
+
+  for (let i = S.drops.length - 1; i >= 0; i--) {
+    const d = S.drops[i];
+    d.v.y -= GRAV * dt;
+    d.p.addScaledVector(d.v, dt);
+    let consumed = false;
+    for (const sp of SPOTS) {
+      if (d.p.y <= sp.h && d.p.y > sp.h - 0.6) {
+        const dist = Math.hypot(d.p.x - sp.pos.x, d.p.z - sp.pos.z);
+        if (dist < sp.r) { hitSpot(sp, d.p); consumed = true; break; }
+      }
+    }
+    if (consumed) { S.drops.splice(i, 1); continue; }
+    if (d.p.y <= 0.02) {
+      splashAt(d.p, 6);
+      spawnStain(d.p.x, d.p.z);
+      say('Au secours, le sol !! -30 😱');
+      S.drops.splice(i, 1);
+      continue;
+    }
+    if (d.p.y < -1 || d.p.distanceTo(camera.position) > 12) S.drops.splice(i, 1);
+  }
+
+  for (let i = S.splashPool.length - 1; i >= 0; i--) {
+    const s2 = S.splashPool[i];
+    s2.v.y -= GRAV * dt;
+    s2.p.addScaledVector(s2.v, dt);
+    s2.life -= dt;
+    if (s2.life <= 0 || s2.p.y < 0) S.splashPool.splice(i, 1);
+  }
+
+  let k = 0;
+  for (const d of S.drops) { dropPos[k * 3] = d.p.x; dropPos[k * 3 + 1] = d.p.y; dropPos[k * 3 + 2] = d.p.z; k++; }
+  for (; k < MAX_DROPS; k++) dropPos[k * 3 + 1] = -100;
+  dropGeo.attributes.position.needsUpdate = true;
+
+  k = 0;
+  for (const s2 of S.splashPool) { splashPos[k * 3] = s2.p.x; splashPos[k * 3 + 1] = s2.p.y; splashPos[k * 3 + 2] = s2.p.z; k++; }
+  for (; k < MAX_SPL; k++) splashPos[k * 3 + 1] = -100;
+  splashGeo.attributes.position.needsUpdate = true;
+
+  SPOTS.forEach(sp => { if (sp.cool > 0 && sp.cool < 100) sp.cool -= dt; });
+
+  fire.scale.y = 1 + Math.sin(performance.now() / 90) * 0.15;
+  fireLight.intensity = 5 + Math.sin(performance.now() / 120) * 1.5;
+  star.rotation.y += dt * 1.5;
+
+  if (S.msgTimer > 0) {
+    S.msgTimer -= dt;
+    if (S.msgTimer <= 0) document.getElementById('msg').textContent = '';
+  }
+}
+
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  update(Math.min(clock.getDelta(), 0.05));
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
